@@ -1,0 +1,172 @@
+import pygame
+import sys
+
+# 초기화
+pygame.init()
+WIDTH, HEIGHT = 800, 450
+screen = pygame.display.set_mode((WIDTH, HEIGHT))
+pygame.display.set_caption("철권 2D: 캐릭터 선택")
+clock = pygame.time.Clock()
+font = pygame.font.SysFont("malgungothic", 30)
+title_font = pygame.font.SysFont("malgungothic", 50)
+
+# 캐릭터 속성 정의
+CHAR_TYPES = {
+    "Speed": {"color": (0, 200, 255), "speed": 9, "dmg": 0.7, "desc": "빠른 이동, 낮은 데미지"},
+    "Power": {"color": (255, 50, 50), "speed": 4, "dmg": 1.6, "desc": "느린 이동, 강력한 한방"},
+    "Normal": {"color": (0, 255, 100), "speed": 6, "dmg": 1.0, "desc": "균형 잡힌 능력치"}
+}
+TYPE_LIST = list(CHAR_TYPES.keys())
+
+class Player:
+    def __init__(self, x, y, controls, char_type):
+        attr = CHAR_TYPES[char_type]
+        self.rect = pygame.Rect(x, y, 60, 110)
+        self.color = attr["color"]
+        self.controls = controls
+        self.hp = 100
+        self.speed = attr["speed"]
+        self.damage_mod = attr["dmg"]
+        self.vel_y = 0
+        self.is_jumping = False
+        self.is_attacking = False
+        self.attack_type = None
+        self.attack_timer = 0
+        self.direction = 1 if x < WIDTH/2 else -1
+
+    def handle_input(self):
+        keys = pygame.key.get_pressed()
+        if keys[self.controls['left']] and self.rect.left > 0:
+            self.rect.x -= self.speed
+            self.direction = -1
+        if keys[self.controls['right']] and self.rect.right < WIDTH:
+            self.rect.x += self.speed
+            self.direction = 1
+        if keys[self.controls['up']] and not self.is_jumping:
+            self.vel_y = -16
+            self.is_jumping = True
+
+        if not self.is_attacking:
+            if keys[self.controls['punch']]: self.start_attack("punch")
+            if keys[self.controls['kick']]: self.start_attack("kick")
+            if keys[self.controls['special']]: self.start_attack("special")
+
+    def start_attack(self, type):
+        self.is_attacking = True
+        self.attack_type = type
+        self.attack_timer = 12
+
+    def update(self):
+        self.vel_y += 1
+        self.rect.y += self.vel_y
+        if self.rect.bottom > HEIGHT - 30:
+            self.rect.bottom = HEIGHT - 30
+            self.is_jumping = False
+        if self.is_attacking:
+            self.attack_timer -= 1
+            if self.attack_timer <= 0: self.is_attacking = False
+
+    def get_hitbox(self):
+        if not self.is_attacking: return None
+        offset = 40 * self.direction
+        if self.attack_type == "punch": return pygame.Rect(self.rect.centerx + offset, self.rect.y + 20, 40, 20)
+        if self.attack_type == "kick": return pygame.Rect(self.rect.centerx + offset, self.rect.y + 60, 60, 30)
+        if self.attack_type == "special": return pygame.Rect(self.rect.centerx + offset, self.rect.y, 100, 110)
+        return None
+
+def draw_text(text, font, color, x, y):
+    img = font.render(text, True, color)
+    screen.blit(img, (x, y))
+
+# 메인 시스템 변수
+game_state = "SELECT" # SELECT 또는 BATTLE
+p1_sel_idx, p2_sel_idx = 0, 1
+p1_ready, p2_ready = False, False
+p1, p2 = None, None
+winner_text = ""
+
+# 조작키
+p1_keys = {'left': pygame.K_LEFT, 'right': pygame.K_RIGHT, 'up': pygame.K_UP, 'punch': pygame.K_z, 'kick': pygame.K_x, 'special': pygame.K_c}
+p2_keys = {'left': pygame.K_a, 'right': pygame.K_d, 'up': pygame.K_w, 'punch': pygame.K_i, 'kick': pygame.K_o, 'special': pygame.K_p}
+
+# 게임 루프
+while True:
+    screen.fill((20, 20, 25))
+    
+    for event in pygame.event.get():
+        if event.type == pygame.QUIT:
+            pygame.quit(); sys.exit()
+        
+        if game_state == "SELECT":
+            if event.type == pygame.KEYDOWN:
+                # P1 선택 (방향키 상하, 선택 Z)
+                if not p1_ready:
+                    if event.key == pygame.K_UP: p1_sel_idx = (p1_sel_idx - 1) % len(TYPE_LIST)
+                    if event.key == pygame.K_DOWN: p1_sel_idx = (p1_sel_idx + 1) % len(TYPE_LIST)
+                    if event.key == pygame.K_z: p1_ready = True
+                # P2 선택 (W/S 키, 선택 I)
+                if not p2_ready:
+                    if event.key == pygame.K_w: p2_sel_idx = (p2_sel_idx - 1) % len(TYPE_LIST)
+                    if event.key == pygame.K_s: p2_sel_idx = (p2_sel_idx + 1) % len(TYPE_LIST)
+                    if event.key == pygame.K_i: p2_ready = True
+
+    # --- 캐릭터 선택 화면 로직 ---
+    if game_state == "SELECT":
+        draw_text("캐릭터를 선택하세요!", title_font, (255, 255, 255), 220, 30)
+        
+        # P1 선택창
+        draw_text("P1 (방향키 & Z)", font, (100, 100, 255), 100, 120)
+        for i, name in enumerate(TYPE_LIST):
+            color = (255, 255, 255) if i == p1_sel_idx else (80, 80, 80)
+            if p1_ready and i == p1_sel_idx: color = (0, 255, 0)
+            draw_text(f"{'[V] ' if p1_ready and i == p1_sel_idx else ''}{name}", font, color, 120, 180 + i*40)
+
+        # P2 선택창
+        draw_text("P2 (WASD & I)", font, (255, 100, 100), 500, 120)
+        for i, name in enumerate(TYPE_LIST):
+            color = (255, 255, 255) if i == p2_sel_idx else (80, 80, 80)
+            if p2_ready and i == p2_sel_idx: color = (0, 255, 0)
+            draw_text(f"{'[V] ' if p2_ready and i == p2_sel_idx else ''}{name}", font, color, 520, 180 + i*40)
+
+        if p1_ready and p2_ready:
+            p1 = Player(100, 300, p1_keys, TYPE_LIST[p1_sel_idx])
+            p2 = Player(600, 300, p2_keys, TYPE_LIST[p2_sel_idx])
+            game_state = "BATTLE"
+            pygame.time.delay(500)
+
+    # --- 전투 화면 로직 ---
+    elif game_state == "BATTLE":
+        pygame.draw.rect(screen, (80, 80, 80), (0, HEIGHT-30, WIDTH, 30)) # 바닥
+        if not winner_text:
+            p1.handle_input(); p2.handle_input()
+            p1.update(); p2.update()
+
+            for attacker, defender in [(p1, p2), (p2, p1)]:
+                hb = attacker.get_hitbox()
+                if hb and hb.colliderect(defender.rect):
+                    dmg = {"punch": 6, "kick": 12, "special": 25}[attacker.attack_type]
+                    defender.hp -= dmg * attacker.damage_mod
+                    attacker.is_attacking = False
+                    if defender.hp <= 0:
+                        defender.hp = 0
+                        winner_text = "PLAYER 1 WIN!" if attacker == p1 else "PLAYER 2 WIN!"
+
+        # 그리기
+        pygame.draw.rect(screen, p1.color, p1.rect)
+        pygame.draw.rect(screen, p2.color, p2.rect)
+        # HP 바
+        pygame.draw.rect(screen, (200, 0, 0), (50, 30, 300, 25))
+        pygame.draw.rect(screen, (0, 255, 0), (50, 30, max(0, p1.hp * 3), 25))
+        pygame.draw.rect(screen, (200, 0, 0), (WIDTH-350, 30, 300, 25))
+        pygame.draw.rect(screen, (0, 255, 0), (WIDTH-350, 30, max(0, p2.hp * 3), 25))
+
+        if winner_text:
+            draw_text(winner_text, title_font, (255, 255, 0), 250, HEIGHT//2 - 50)
+            draw_text("R을 눌러 다시 시작", font, (255, 255, 255), 280, HEIGHT//2 + 20)
+            if pygame.key.get_pressed()[pygame.K_r]: # 리셋 기능
+                game_state = "SELECT"
+                p1_ready, p2_ready = False, False
+                winner_text = ""
+
+    pygame.display.flip()
+    clock.tick(60)
